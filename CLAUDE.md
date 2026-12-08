@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Read `AGENTS.md` first: it defines the mandatory English-only rule and the code-authorship workflow (local LLM providers `pumbastudio`/`pumbalama` synthesize source code, with a Library Context Brief built from the lockfile and the `.context/` cache). It also requires saving an approved user-story backlog to `docs/userstories/<feature-name>/README.md` before editing implementation files. When the local-LLM MCP call times out, use `python3 scripts/ask_local_llm.py` (see `AGENTS.md`).
+Read `AGENTS.md` first: it defines the mandatory English-only rule and the code-authorship workflow (local LLM providers `pumbastudio`/`pumbalama` synthesize source code, with a Library Context Brief built from the lockfile and the `.context/` cache). It also requires saving a user-story backlog to `docs/userstories/<feature-name>/README.md` before editing implementation files, then ask for backlog approval and an execution mode (all stories or one at a time) — saving the backlog does not authorize implementation. When the local-LLM MCP call times out, use `python3 scripts/ask_local_llm.py` (see `AGENTS.md`).
 
 ## Project
 
@@ -14,7 +14,7 @@ Run from `app/`:
 
 ```bash
 flutter pub get
-flutter analyze
+flutter analyze          # excludes android/ and ios/; Kotlin is checked only by Gradle
 flutter test
 flutter test test/features/map_home/map_home_controller_test.dart   # single file
 flutter test --plain-name "<test name>"                              # single test

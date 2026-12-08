@@ -1,8 +1,17 @@
+<div align="center">
+
 # GameMaps
 
-Game-inspired navigation on real roads. A standalone Flutter mobile application designed for phones and projected car displays (Android Auto and Apple CarPlay), beginning with an initial visual theme inspired by the GTA San Andreas radar map rendered over real Costa Rican geography.
+*Game-inspired GPS navigation on real roads for phones and projected car displays.*
 
----
+![Version 0.1.0+1](https://img.shields.io/badge/version-0.1.0%2B1-555555)
+![Dart SDK ^3.13.5](https://img.shields.io/badge/dart-%5E3.13.5-555555)
+![Android minSdk 24](https://img.shields.io/badge/android-minSdk%2024-555555)
+![Phase P0](https://img.shields.io/badge/phase-P0%20in%20progress-555555)
+
+</div>
+
+GameMaps is a standalone Flutter mobile application (`gamemaps`) that brings video-game map aesthetics to real-world GPS navigation without modifying third-party apps like Waze or Google Maps. Starting with a GTA San Andreas-inspired visual direction validated over real Costa Rican roads, it is architected from the ground up to share one navigation engine across handheld phones and automotive head units (Android Auto first, Apple CarPlay later).
 
 ## Table of Contents
 
@@ -10,152 +19,168 @@ Game-inspired navigation on real roads. A standalone Flutter mobile application 
 - [Current Status & Roadmap](#current-status--roadmap)
 - [Architecture & Engine Ownership](#architecture--engine-ownership)
 - [Prerequisites & Android Setup](#prerequisites--android-setup)
+- [Running & Verification](#running--verification)
 - [AI Workflow & Local LLM Assistance](#ai-workflow--local-llm-assistance)
-- [Development & Verification](#development--verification)
 - [Project Structure](#project-structure)
 - [Security & Permissions](#security--permissions)
 - [Documentation Index](#documentation-index)
-
----
+- [Support & Contributing](#support--contributing)
 
 ## Overview
 
-GameMaps delivers real-world GPS turn-by-turn navigation through a distinct video-game aesthetic without modifying third-party navigation apps.
+GameMaps solves the gap between utilitarian navigation apps and stylized game radar maps by pairing Google's real-world mapping and navigation SDKs with an independent, multi-surface Flutter and native host architecture:
 
-Key characteristics:
-- **Real Geography**: Navigation routes, street geometry, and traffic flow represent real locations (initial validation context: Costa Rica / San José).
-- **Stylized Map Surface**: High-contrast, game-inspired vector map styling (dark roads, muted terrain, distinct player and destination markers).
-- **Multi-Surface Target**: Designed from the core to serve both handheld phone viewports and automotive head units (Android Auto and CarPlay).
-
----
+- **Real Geography**: Streets, search results, and planned turn-by-turn routing use real-world road networks (initial validation context: San José, Costa Rica).
+- **Stylized Map Direction**: Designed for high-contrast, game-inspired vector map styling with clear route and destination markers while preserving essential navigation legibility and Google attribution.
+- **Shared Phone & Car Runtime**: Engineered so a single Flutter engine can serve both the phone UI and an automotive projection surface without duplicating active trips.
 
 ## Current Status & Roadmap
 
-The project follows a phased implementation roadmap detailed in [`Fases/02-implementation-phases.md`](Fases/02-implementation-phases.md):
+The project follows the phased roadmap in [`Fases/02-implementation-phases.md`](Fases/02-implementation-phases.md):
 
 | Phase | Milestone | Status | Key Focus |
 | :--- | :--- | :--- | :--- |
-| **P0** | Development & Cloud Setup | **In Progress** | Flutter shell, native Android architecture, Cloud key restrictions. |
+| **P0** | Development & Cloud Setup | **In Progress** | Flutter shell, application-owned Android engine, map home, Cloud key restrictions. |
 | **P1** | Styled Car Map Feasibility | Planned | Proving Google Navigation custom styling on projected Android Auto surfaces. |
-| **P2** | Android Phone Navigation MVP | Planned | End-to-end routing, turn guidance, and destination search on phone. |
-| **P3** | Validated Android Auto MVP | Planned | Full driving guidance on in-vehicle head units via Android Auto. |
-| **P4** | iOS & Apple CarPlay | Deferred | Requires macOS development environment and Apple Developer access. |
-| **P5** | Extensible Theme Engine | Future | Additional visual map styles beyond the initial game theme. |
-| **P6** | Release & Distribution | Future | Production signing, store compliance, and distribution. |
+| **P2** | Android Phone Navigation MVP | Planned | End-to-end routing, turn guidance, voice instructions, and off-route recovery on phone. |
+| **P3** | Validated Android Auto MVP | Planned | Native car service, templates, and synchronized guidance on in-vehicle head units. |
+| **P4** | iOS & Apple CarPlay | Blocked (no Mac) | Requires macOS/Xcode, Apple signing, and CarPlay entitlements. |
+| **P5** | Extensible Theme Engine | Future | Selectable game-inspired themes decoupled from routing state. |
+| **P6** | Release & Distribution | Future | Release signing, attribution checks, and store compliance. |
 
-**Current Implementation State:**
-- The Flutter application shell lives in [`app/`](app/).
-- Map home renders using `google_navigation_flutter` (`0.11.2`).
-- Native Android location port (`AndroidLocationPort`) provides foreground GPS fixes.
-- Google Places autocomplete (`AndroidPlacesPort`) provides place search and destination selection.
-- All Flutter widget/unit tests (22 tests) and Android native unit tests (19 tests) pass.
-
----
+> [!NOTE]
+> Current development is Android-only because no macOS build environment is available for iOS/CarPlay. The Android map home (`google_navigation_flutter`), foreground location (`AndroidLocationPort`), and Google Places autocomplete (`AndroidPlacesPort`) are implemented and covered by 22 Flutter tests and 19 native Kotlin unit tests; live routing, custom map styling, and Android Auto surfaces are not yet implemented.
 
 ## Architecture & Engine Ownership
 
-To support seamless transitions between phone displays and vehicle head units, GameMaps decouples the Flutter engine lifecycle from standard Android Activity lifecycles:
+To support headless automotive startup and seamless transitions between phone and car displays, GameMaps decouples the Flutter engine lifecycle from Android's `MainActivity`:
 
-1. **Application-Owned Flutter Engine**: The Flutter engine is instantiated and managed by `GameMapsApplication` via `CarEngineOwner`. `MainActivity` borrows the running engine (`shouldDestroyEngineWithHost() = false`), allowing head units to initialize or maintain state independently.
-2. **Dynamic Host Bootstrap**: `main.dart` defers UI mounting via `CarNavigationBootstrap`. The phone UI (`GameMapsApp`) mounts only once a phone host is attached, enabling headless automotive startup.
-3. **Dedicated Platform Channels**:
-   - `gamemaps/car_navigation`: Dispatches host attachment and connectivity revisions (`hostChanged`).
-   - `gamemaps/map_home`: Bridges `locate` (foreground fix) and `search` (Google Places autocomplete) between Dart and Kotlin.
-   - `gamemaps/navigation_setup_probe`: Debug-only platform probes (scoped to `app/android/app/src/debug/`).
+```mermaid
+flowchart LR
+  App["GameMapsApplication (CarEngineOwner)"] --> Engine["Shared FlutterEngine"]
+  Activity["MainActivity (Borrows Engine)"] --> Engine
+  Engine --> CarBridge["CarNavigationBridge (gamemaps/car_navigation)"]
+  CarBridge --> Bootstrap["CarNavigationBootstrap (Dart)"]
+  Bootstrap --> UI["GameMapsApp / MapHomePage"]
+  Activity --> MapBridge["MapHomeBridge (gamemaps/map_home)"]
+  UI --> MapBridge
+  MapBridge --> Loc["AndroidLocationPort"]
+  MapBridge --> Places["AndroidPlacesPort"]
+```
 
-For architectural specifications and class designs, see [`Fases/03-architecture.md`](Fases/03-architecture.md).
+- **Application-Owned Flutter Engine**: `GameMapsApplication` instantiates and caches one engine (`gamemaps-navigation`) through `CarEngineOwner`. `MainActivity` borrows it (`provideFlutterEngine`, `shouldDestroyEngineWithHost() = false`) so detaching the phone UI does not destroy the shared runtime.
+- **Dynamic Host Bootstrap**: `app/lib/main.dart` starts `CarNavigationBootstrap` instead of calling `runApp` unconditionally. `GameMapsApp` mounts only when `CarHostRegistry` reports an attached phone host.
+- **Platform Channels**:
 
----
+| Channel | Direction / Scope | Implemented Methods & Purpose |
+| :--- | :--- | :--- |
+| `gamemaps/car_navigation` | Engine-scoped (Dart ↔ Kotlin) | `getHostState`, `ackHostState`, `bootstrapReady`, and native-to-Dart `hostChanged` host revision events. Exposes no routing commands. |
+| `gamemaps/map_home` | Activity-scoped (Dart ↔ Kotlin) | `locate` (foreground GPS fix via `ForegroundLocationProvider`) and `search` (Google Places autocomplete via `PlacesSearchProvider`). |
+| `gamemaps/navigation_setup_probe` | Debug-only (`kDebugMode`) | `runSetup` zero-destination preflight checking SDK terms and session cleanup; native probes live in `app/android/app/src/debug/`. |
+
+For architectural boundaries and invariants, see [`Fases/03-architecture.md`](Fases/03-architecture.md).
 
 ## Prerequisites & Android Setup
 
 ### Environment Requirements
-- **Flutter SDK**: `^3.13.5` (Dart SDK compatible)
-- **Java**: JDK 17
-- **Android SDK**: `minSdk 24`, `compileSdk 35`
-- **Android NDK & Desugaring**: Java 8+ API desugaring 2.1.5
 
-### Pinned Dependencies & Plugin Compatibility
-Dependencies are pinned to guarantee compatibility with Android `compileSdk 35`:
-- `google_navigation_flutter`: `0.11.2`
-- `flutter_plugin_android_lifecycle`: `2.0.26`
-- Native Google Navigation SDK: `7.9.0`
-- Google Places SDK: `4.3.1` (excludes transitive `play-services-maps` to prevent duplicate runtime symbols with Navigation)
+| Requirement | Verified Value / Source |
+| :--- | :--- |
+| **Dart SDK** | `^3.13.5` (`app/pubspec.yaml`; observed with Flutter `3.47.7` stable in [`Fases/06-development-environment.md`](Fases/06-development-environment.md)) |
+| **Java / JVM Target** | JDK 17 bytecode (`app/android/app/build.gradle.kts`) |
+| **Android SDK** | `minSdk = 24`, `compileSdk = flutter.compileSdkVersion` (plugins pinned for `compileSdk 35` compatibility) |
+| **Core Library Desugaring** | `com.android.tools:desugar_jdk_libs_nio:2.1.5` |
+| **Gradle Wrapper** | `9.3.1` (`app/android/gradle/wrapper/gradle-wrapper.properties`) |
+
+### Pinned Dependencies
+
+Versions are deliberately pinned in [`app/pubspec.yaml`](app/pubspec.yaml) and [`app/android/app/build.gradle.kts`](app/android/app/build.gradle.kts) to avoid Android SDK version conflicts and duplicate Maps classes:
+
+| Package / Artifact | Version | Reason |
+| :--- | :--- | :--- |
+| `google_navigation_flutter` | `0.11.2` | Pinned for `compileSdk 35` compatibility. |
+| `flutter_plugin_android_lifecycle` | `2.0.26` | Keeps lifecycle plugin compatible with `google_navigation_flutter` (`compileSdk 35`). |
+| `com.google.android.libraries.navigation:navigation` | `7.9.0` | Explicit native Navigation SDK compile classpath dependency. |
+| `com.google.android.libraries.places:places` | `4.3.1` | Native Places autocomplete; excludes transitive `com.google.android.gms:play-services-maps` because Navigation already bundles Maps. |
 
 ### Google Maps API Key Configuration
-The Android build requires a nonblank `MAPS_API_KEY` defined in `app/android/local.properties`. This key is injected into `AndroidManifest.xml` via manifest placeholders and must **never** be committed to version control.
 
-Add the following to `app/android/local.properties`:
+> [!IMPORTANT]
+> `app/android/app/build.gradle.kts` aborts Android builds unless `MAPS_API_KEY` is nonblank in `app/android/local.properties`. Never commit `local.properties`, paste real keys into Dart code, or copy real credentials into scratch directories.
 
-```properties
-MAPS_API_KEY=your_actual_google_maps_api_key_here
-```
+1. Ensure `app/android/local.properties` defines your Flutter SDK path and a restricted Google Maps API key:
 
-Required Google Cloud APIs on the key:
-- **Maps SDK for Android**
-- **Navigation SDK for Android**
-- **Places API (New)**
+   ```properties
+   MAPS_API_KEY=your_restricted_google_maps_api_key
+   ```
 
-See [`Fases/04-google-cloud-setup.md`](Fases/04-google-cloud-setup.md) for billing considerations and SHA-1 certificate restriction instructions.
+2. Restrict the key in Google Cloud Console to your Android package name (`com.example.gamemaps` during local dev) and signing-certificate SHA-1, with only the required APIs enabled:
+   - **Maps SDK for Android**
+   - **Navigation SDK for Android**
+   - **Places API (New)**
 
----
+See [`Fases/04-google-cloud-setup.md`](Fases/04-google-cloud-setup.md) for billing allowances, quota guidance, and cost controls.
 
-## AI Workflow & Local LLM Assistance
+## Running & Verification
 
-This repository enforces an AI agent coding contract governed by [`AGENTS.md`](AGENTS.md) and [`CLAUDE.md`](CLAUDE.md):
-- **Local-First Code Authorship**: Source code and tests are synthesized by local LLM providers (`pumbastudio` on LM Studio or `pumbalama` on Ollama) using an offline cache-aside documentation flow (`.context/`).
-- **Local LLM Helper Script**: If an MCP connection times out or reasoning cannot be turned off, use [`scripts/ask_local_llm.py`](scripts/ask_local_llm.py):
-  ```bash
-  python3 scripts/ask_local_llm.py --user prompt.md --out response.md --code-out src/file.dart
-  ```
+Run Flutter commands from [`app/`](app/):
 
----
-
-## Development & Verification
-
-All standard application commands are executed from the `app/` subfolder, while native tests run from `app/android/`:
-
-### Flutter Quality Checks
 ```bash
 cd app
 
-# Fetch dependencies
+# Install Dart and Flutter dependencies
 flutter pub get
 
-# Static analysis
+# Static analysis (covers Dart only; Kotlin is checked by Gradle)
 flutter analyze
 
-# Run Flutter test suite
+# Run all Flutter unit and widget tests
 flutter test
 
-# Run a specific test file
+# Run a single Flutter test file
 flutter test test/features/map_home/map_home_controller_test.dart
 
-# Build debug APK
+# Build the Android debug APK
 flutter build apk --debug --no-pub
+
+# Launch on a connected Android device or emulator
+flutter run
 ```
 
-### Native Android Tests
+Run native Kotlin unit tests from `app/android/` (run `flutter build apk --debug --no-pub` in `app/` once first if `./gradlew` has not yet been generated by Flutter):
+
 ```bash
 cd app/android
 
-# Run all native unit tests
+# Run all Android native unit tests
 ./gradlew :app:testDebugUnitTest
 
-# Run specific engine owner tests
+# Run a single Kotlin test class
 ./gradlew :app:testDebugUnitTest --tests "com.example.gamemaps.car.CarEngineOwnerTest"
 ```
 
----
+## AI Workflow & Local LLM Assistance
+
+AI agent contributions in this repository are governed by [`AGENTS.md`](AGENTS.md) and [`CLAUDE.md`](CLAUDE.md):
+
+- **Backlog-First Approval**: Planned changes are documented as user stories under `docs/userstories/<feature-name>/README.md` and explicitly approved before editing implementation files.
+- **Local-First Code Authorship**: Source code and tests are synthesized via local LLM providers (`pumbastudio` on LM Studio or `pumbalama` on Ollama) using the cache-aside `.context/` Library Context Brief workflow.
+- **CLI Fallback Helper**: When an MCP call times out or needs reasoning disabled, invoke [`scripts/ask_local_llm.py`](scripts/ask_local_llm.py):
+
+  ```bash
+  python3 scripts/ask_local_llm.py --user request.md --out answer.md --code-out app/lib/example.dart
+  ```
+
+  Supported flags verified in `scripts/ask_local_llm.py`: `--user` (required), `--out` (required), `--code-out`, `--system`, `--provider {lmstudio,ollama}` (default `lmstudio`), `--think`, and `--timeout` (default `1800`).
 
 ## Project Structure
 
 ```text
 GameMaps/
-├── AGENTS.md                  # Unified AI coding agent workflow and rules
-├── CLAUDE.md                  # Project commands and architectural quick-reference
-├── README.md                  # Root project overview and developer guide
-├── Fases/                     # Phase documentation, architecture, and specifications
+├── AGENTS.md                          # Unified AI agent workflow, backlog, and local-LLM rules
+├── CLAUDE.md                          # Project commands, architecture notes, and constraints
+├── README.md                          # Root project overview and developer guide
+├── Fases/                             # Product brief, roadmap, architecture, and verification docs
 │   ├── 01-product-brief.md
 │   ├── 02-implementation-phases.md
 │   ├── 03-architecture.md
@@ -163,39 +188,51 @@ GameMaps/
 │   ├── 05-validation-and-release.md
 │   ├── 06-development-environment.md
 │   └── 07-android-auto-feasibility.md
-├── scripts/                   # Local LLM and orchestration helper scripts
-│   ├── ask_local_llm.py       # Local LLM querying CLI with fallback support
-│   └── configure_ollama_models.sh
-└── app/                       # Flutter project root
-    ├── README.md              # Android map home & connector details
-    ├── pubspec.yaml           # Dependencies and Flutter manifest
-    ├── lib/                   # Dart source code
-    │   ├── main.dart          # Bootstrap entrypoint
-    │   ├── app.dart           # Top-level widget
-    │   └── features/          # Feature modules (map_home, car_navigation)
-    ├── test/                  # Flutter unit and widget tests
-    └── android/               # Native Android project (Kotlin)
-        ├── local.properties   # Local configuration (MAPS_API_KEY, unversioned)
-        └── app/src/           # Native source, platform channels, and tests
+├── scripts/                           # Local LLM helper and Ollama host setup scripts
+│   ├── ask_local_llm.py               # Local LLM HTTP CLI with LM Studio / Ollama support
+│   └── configure_ollama_models.sh     # Systemd drop-in helper for local Ollama models directory
+└── app/                               # Flutter application root (package: gamemaps)
+    ├── README.md                      # Android map home behavior and verification notes
+    ├── pubspec.yaml                   # Dart SDK constraint and pinned Flutter dependencies
+    ├── lib/
+    │   ├── main.dart                  # CarNavigationBootstrap entrypoint & debug setup probe
+    │   ├── app.dart                   # Top-level GameMapsApp widget
+    │   └── features/
+    │       ├── car_navigation/        # Host bootstrap channel & zero-destination setup probe
+    │       └── map_home/              # Map surface, controller, models, and MethodChannel gateway
+    ├── test/                          # Flutter unit and widget tests (22 tests)
+    └── android/
+        ├── build.gradle.kts           # Root Android Gradle configuration
+        ├── settings.gradle.kts        # Flutter Gradle plugin loader (AGP 9.1.0, Kotlin 2.4.0)
+        └── app/
+            ├── build.gradle.kts       # MAPS_API_KEY guard, minSdk 24, Navigation 7.9.0, Places 4.3.1
+            └── src/
+                ├── main/              # AndroidManifest.xml, MainActivity, car/ & maphome/ Kotlin
+                ├── debug/             # Debug-only BootstrapProbe & NavigationSetupProbe
+                └── test/              # Kotlin JUnit 4 unit tests (19 tests)
 ```
-
----
 
 ## Security & Permissions
 
-- **Foreground Only**: Only `ACCESS_FINE_LOCATION` and `ACCESS_COARSE_LOCATION` are requested. The app runs without background location services, notifications, boot, or wake permissions.
-- **Privacy & Telemetry**: No user search queries, GPS coordinates, or location history are logged, stored remotely, or tracked.
-- **Credential Protection**: The Google Maps API key is injected strictly at packaging time and excluded from version control.
-
----
+- **Foreground Location Only**: [`app/android/app/src/main/AndroidManifest.xml`](app/android/app/src/main/AndroidManifest.xml) requests only `INTERNET`, `ACCESS_FINE_LOCATION`, and `ACCESS_COARSE_LOCATION`. Inherited `ACCESS_BACKGROUND_LOCATION`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_LOCATION`, `POST_NOTIFICATIONS`, `RECEIVE_BOOT_COMPLETED`, and `WAKE_LOCK` permissions are explicitly stripped with `tools:node="remove"`.
+- **No Sensitive Logging or History**: Search queries, coordinates, and API keys are not logged or persisted remotely.
+- **Credential Boundaries**: `MAPS_API_KEY` is injected at packaging time through `manifestPlaceholders["MAPS_API_KEY"]` from gitignored `app/android/local.properties`. Debug instrumentation probes live exclusively under `app/android/app/src/debug/` and are excluded from release manifests.
 
 ## Documentation Index
 
-- [`Fases/01-product-brief.md`](Fases/01-product-brief.md) — Product vision, confirmed requirements, and MVP scope.
-- [`Fases/02-implementation-phases.md`](Fases/02-implementation-phases.md) — Roadmap milestones and phase exit criteria.
-- [`Fases/03-architecture.md`](Fases/03-architecture.md) — Detailed engine architecture, multi-host registry, and platform channels.
-- [`Fases/04-google-cloud-setup.md`](Fases/04-google-cloud-setup.md) — Cloud credentials, service enablement, and cost controls.
-- [`Fases/05-validation-and-release.md`](Fases/05-validation-and-release.md) — Validation checklist and device testing rules.
-- [`Fases/06-development-environment.md`](Fases/06-development-environment.md) — Toolchain status, device setup, and diagnostic records.
-- [`Fases/07-android-auto-feasibility.md`](Fases/07-android-auto-feasibility.md) — Android Auto integration analysis and constraints.
-- [`app/README.md`](app/README.md) — Android map home implementation details.
+- [`Fases/01-product-brief.md`](Fases/01-product-brief.md) — Product vision, confirmed requirements, visual direction, and non-goals.
+- [`Fases/02-implementation-phases.md`](Fases/02-implementation-phases.md) — Phased roadmap (P0–P6) and exit gates.
+- [`Fases/03-architecture.md`](Fases/03-architecture.md) — Component responsibilities, state flow, and platform invariants.
+- [`Fases/04-google-cloud-setup.md`](Fases/04-google-cloud-setup.md) — Google Cloud setup, API key restrictions, and pricing baseline.
+- [`Fases/05-validation-and-release.md`](Fases/05-validation-and-release.md) — Cross-platform validation matrix and release checklist.
+- [`Fases/06-development-environment.md`](Fases/06-development-environment.md) — Observed toolchain versions, device tests, and diagnostic records.
+- [`Fases/07-android-auto-feasibility.md`](Fases/07-android-auto-feasibility.md) — Android Auto feasibility proof ledger and bounded debug probe results.
+- [`app/README.md`](app/README.md) — Android map home flow and device-validation notes.
+- [`AGENTS.md`](AGENTS.md) — AI agent workflow, story contracts, and local-LLM delegation rules.
+- [`CLAUDE.md`](CLAUDE.md) — Quick-reference commands and architectural constraints.
+
+## Support & Contributing
+
+- **Maintainer**: [`ronald32acunadev`](https://github.com/ronald32acunadev)
+- **Issues & Help**: Report bugs or ask questions via [GitHub Issues](https://github.com/ronald32acunadev/GameMaps/issues).
+- **Contributions**: Follow the English-only artifact rule, Conventional Commits (without AI attribution lines), and the workflow constraints in [`AGENTS.md`](AGENTS.md) and [`CLAUDE.md`](CLAUDE.md). Do not bump pinned Android/Navigation versions or commit credentials in `app/android/local.properties`.
